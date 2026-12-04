@@ -212,8 +212,10 @@ impl Overflowing {
 }
 
 /// Whether one line reaches past the inline-end edge of the width it was broken at.
+///
+/// White space that hangs at the end of the line does not count.
 fn overflows_end(line: &LineBox, available: f32, tolerance: f32) -> bool {
-    line.offset + line.width > available + tolerance
+    line.offset + line.width - line.hanging > available + tolerance
 }
 
 /// Whether one line begins before the inline-start edge.

@@ -64,6 +64,13 @@ pub struct Located {
     pub transform: Option<zgui_scene::SpatialId>,
     /// The lines and their clusters.
     pub lines: LineMap,
+    /// The width of the content box the lines were laid out in.
+    ///
+    /// White space that hangs at the end of a line reaches past it.
+    pub available: CssPx,
+    /// Whether the paragraph's base direction is right to left, which puts the end of each line,
+    /// and the white space that hangs there, at its left edge.
+    pub is_rtl: bool,
     /// How to get between the shaper's string and the document's.
     pub map: std::sync::Arc<TextMap>,
     /// How many bytes each source run holds, in document order.
@@ -126,6 +133,7 @@ impl Located {
                 height: CssPx(line.height()),
                 width: CssPx(line.width),
                 offset: CssPx(line.offset),
+                hanging: CssPx(line.hanging),
             })
             .collect();
         let key = resolution.key;
@@ -142,12 +150,18 @@ impl Located {
                     .map_or(0, str::len)
             })
             .collect();
+        // With no box to measure, nothing is held: a caret past an unknown edge stays where it is.
+        let available = layout
+            .layout_of(box_)
+            .map_or(f32::INFINITY, |laid| laid.content_box().size.width.0);
         Some(Self {
             owner: box_,
             paragraph: resolution.paragraph,
             origin: Point::new(DevicePx(0.0), DevicePx(0.0)),
             transform: None,
             lines,
+            available: CssPx(available),
+            is_rtl: resolution.is_rtl,
             map: resolution.map.clone(),
             runs,
         })
@@ -254,6 +268,27 @@ impl Located {
         self.lines.caret(generated, affinity)
     }
 
+    /// Where the caret for a model offset is shown, `width` wide, in the paragraph's own
+    /// coordinates.
+    ///
+    /// The same as [`caret`](Self::caret), except in white space that hangs at the end of a line.
+    /// That space reaches past the content box, and a caret in it would be cut off, or would scroll
+    /// a field whose lines all fit. So that caret is held at the edge of the box, as a browser holds
+    /// it. Painting, the input method, and the reveal all read this, so they agree on one place.
+    pub fn shown_caret(&self, offset: usize, affinity: Affinity, width: f32) -> Option<Caret> {
+        let mut caret = self.caret(offset, affinity)?;
+        if let Some(line) = self.lines.lines().get(caret.line) {
+            caret.origin.x = CssPx(hold_hanging(
+                caret.origin.x.0,
+                &line.geometry,
+                self.available.0,
+                width,
+                self.is_rtl,
+            ));
+        }
+        Some(caret)
+    }
+
     /// The bands a model range is painted as, in the paragraph's own coordinates.
     ///
     /// An empty range paints nothing, and a range whose ends do not both survive generation paints
@@ -311,5 +346,92 @@ impl Located {
     pub fn line_origin(&self, line: usize) -> Option<Point<CssPx, Css>> {
         let geometry = &self.lines.lines().get(line)?.geometry;
         Some(Point::new(geometry.offset, geometry.top))
+    }
+}
+
+/// The x of a caret `width` wide on `line`, held inside a box `available` wide when it is in white
+/// space that hangs past the box.
+///
+/// A caret in the line's content is not moved, also when the content itself overflows: there, the
+/// field has to scroll to show it.
+fn hold_hanging(x: f32, line: &LineGeometry, available: f32, width: f32, is_rtl: bool) -> f32 {
+    let hanging = line.hanging.0;
+    if hanging <= 0.0 {
+        return x;
+    }
+    if is_rtl {
+        // The space hangs past the left edge, before the content starts.
+        let content = line.offset.0 + hanging;
+        x.max(content.min(0.0))
+    } else {
+        let content = line.offset.0 + line.width.0 - hanging;
+        x.min(content.max(available - width))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use zgui_geom::CssPx;
+    use zgui_text::LineGeometry;
+
+    use super::hold_hanging;
+
+    /// A line of `width` at `offset`, of which `hanging` hangs.
+    fn line(offset: f32, width: f32, hanging: f32) -> LineGeometry {
+        LineGeometry {
+            text: 0..1,
+            top: CssPx(0.0),
+            baseline: CssPx(12.0),
+            height: CssPx(16.0),
+            width: CssPx(width),
+            offset: CssPx(offset),
+            hanging: CssPx(hanging),
+        }
+    }
+
+    #[test]
+    fn a_caret_in_hanging_space_is_held_at_the_right_edge() {
+        // 50 of content in a 56 box, and one space of 8 that hangs past it.
+        let line = line(0.0, 58.0, 8.0);
+        assert_eq!(hold_hanging(58.0, &line, 56.0, 1.0, false), 55.0);
+        assert_eq!(hold_hanging(40.0, &line, 56.0, 1.0, false), 40.0);
+    }
+
+    #[test]
+    fn a_caret_after_content_that_fits_is_not_moved_back_into_it() {
+        // The content ends 0.5 before the edge, closer than a caret's width.
+        let line = line(0.0, 63.5, 8.0);
+        assert_eq!(hold_hanging(63.5, &line, 56.0, 1.0, false), 55.5);
+    }
+
+    #[test]
+    fn a_caret_in_content_that_overflows_is_not_held() {
+        // A word of 80 in a 56 box, then a space that hangs after it.
+        let line = line(0.0, 88.0, 8.0);
+        assert_eq!(hold_hanging(70.0, &line, 56.0, 1.0, false), 70.0);
+        assert_eq!(hold_hanging(80.0, &line, 56.0, 1.0, false), 80.0);
+        assert_eq!(hold_hanging(88.0, &line, 56.0, 1.0, false), 80.0);
+    }
+
+    #[test]
+    fn a_caret_on_a_line_with_nothing_hanging_is_not_moved() {
+        let line = line(0.0, 88.0, 0.0);
+        assert_eq!(hold_hanging(88.0, &line, 56.0, 1.0, false), 88.0);
+    }
+
+    #[test]
+    fn a_caret_in_space_hanging_past_the_left_edge_is_held_there() {
+        // Right to left: the space of 8 hangs before the content, which ends at the right edge.
+        let line = line(-8.0, 64.0, 8.0);
+        assert_eq!(hold_hanging(-8.0, &line, 56.0, 1.0, true), 0.0);
+        assert_eq!(hold_hanging(10.0, &line, 56.0, 1.0, true), 10.0);
+    }
+
+    #[test]
+    fn a_caret_in_right_to_left_content_that_overflows_is_not_held() {
+        // A word of 80 overflows the left edge by 24, and the space hangs past it.
+        let line = line(-32.0, 88.0, 8.0);
+        assert_eq!(hold_hanging(-32.0, &line, 56.0, 1.0, true), -24.0);
+        assert_eq!(hold_hanging(-20.0, &line, 56.0, 1.0, true), -20.0);
     }
 }

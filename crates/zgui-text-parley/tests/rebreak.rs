@@ -24,7 +24,7 @@ use zgui_text::{
     LineGeometry, ParagraphContent, ParagraphShaper, ShapedParagraph, StyledRun, TextGeometry,
     TextMap,
 };
-use zgui_text_parley::{Controls, FontSystem, ShapedLayout, Shaper};
+use zgui_text_parley::{Controls, FontSystem, ShapedLayout, Shaper, SlotBrush};
 use zgui_text_style::{
     Direction, LengthPercent, OverflowWrap, ParagraphStyle, TextAlign, TextIndent, TextStyle,
     WordBreak, WrapMode,
@@ -255,6 +255,13 @@ struct Built {
 }
 
 impl Built {
+    /// Whether any run wraps, which is when the white space at the end of a line hangs.
+    fn wraps(&self) -> bool {
+        self.runs
+            .iter()
+            .any(|run| run.style.wrap_mode == WrapMode::Wrap)
+    }
+
     fn new(case: &Case) -> Self {
         let mut text = String::new();
         for (index, &(word, gap)) in case.words.iter().enumerate() {
@@ -378,11 +385,34 @@ fn bands(width: f32) -> [LineBand; 2] {
     ]
 }
 
+/// The advance of the white space at the logical end of a right-to-left line, from its clusters.
+///
+/// The engine's own measure looks at the wrong end of a right-to-left run.
+fn trailing_white_space(line: &parley::Line<'_, SlotBrush>) -> f32 {
+    let mut clusters: Vec<(usize, f32, bool)> = Vec::new();
+    for run in line.runs() {
+        for cluster in run.clusters() {
+            clusters.push((
+                cluster.text_range().start,
+                cluster.advance(),
+                cluster.source_char().is_whitespace(),
+            ));
+        }
+    }
+    clusters.sort_by_key(|(start, _, _)| *start);
+    clusters
+        .iter()
+        .rev()
+        .take_while(|(_, _, white)| *white)
+        .map(|(_, advance, _)| advance)
+        .sum()
+}
+
 /// Reads the line boxes and box placements out of the engine's laid-out form.
 ///
 /// Written here against the engine's public reading interface, so it shares nothing with the
 /// reading the shaper does and may keep.
-fn read(engine: &ShapedLayout, has_boxes: bool) -> BrokenParagraph {
+fn read(engine: &ShapedLayout, has_boxes: bool, wraps: bool) -> BrokenParagraph {
     let layout = engine.layout().expect("a live form");
     let prefix = engine.prefix;
     let mut lines = Vec::new();
@@ -400,6 +430,11 @@ fn read(engine: &ShapedLayout, has_boxes: bool) -> BrokenParagraph {
             height: CssPx(metrics.line_height),
             width: CssPx(metrics.advance),
             offset: CssPx(metrics.offset + metrics.inline_min_coord),
+            hanging: CssPx(match (wraps, layout.is_rtl()) {
+                (false, _) => 0.0,
+                (true, false) => metrics.trailing_whitespace,
+                (true, true) => trailing_white_space(&line),
+            }),
         });
         if has_boxes {
             for item in line.items() {
@@ -486,7 +521,7 @@ fn check(case: &Case) -> Result<(), TestCaseError> {
         if moved {
             prop_assert_eq!(
                 print(&answer),
-                print(&read(&shaped.engine, has_boxes)),
+                print(&read(&shaped.engine, has_boxes, built.wraps())),
                 "the answer differs from a reading of the new break (kept: {})",
                 kept
             );
@@ -499,7 +534,7 @@ fn check(case: &Case) -> Result<(), TestCaseError> {
         cold.break_lines(&mut fresh, &request);
         prop_assert_eq!(
             print(&answer),
-            print(&read(&fresh.engine, has_boxes)),
+            print(&read(&fresh.engine, has_boxes, built.wraps())),
             "the answer differs from a fresh break (kept: {})",
             kept
         );
@@ -707,7 +742,7 @@ fn check_edges(case: &Case) -> Result<(), TestCaseError> {
         cold.break_lines(&mut fresh, &request);
         prop_assert_eq!(
             print(&answer),
-            print(&read(&fresh.engine, has_boxes)),
+            print(&read(&fresh.engine, has_boxes, built.wraps())),
             "the answer at {} differs from a fresh break",
             width
         );

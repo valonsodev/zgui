@@ -39,6 +39,9 @@ pub struct LineBox {
     pub width: f32,
     /// How far in from the context's start edge the content begins.
     pub offset: f32,
+    /// How much of `width` may hang past the edge of the context's box: the white space at the end
+    /// of a line in text that wraps.
+    pub hanging: f32,
     /// Where the line is cut off, when it reaches past its box and the box marks the cut.
     ///
     /// Absent for every line that fits, which is nearly all of them, and absent for a box whose
@@ -98,6 +101,7 @@ pub fn compute(
             ink: extents.union(content),
             width: line.width.0,
             offset: line.offset.0,
+            hanging: line.hanging.0,
             ellipsis: None,
         });
         top += extents.height();
@@ -122,10 +126,19 @@ pub fn height(lines: &[LineBox]) -> f32 {
 }
 
 /// The width the lines together occupy, measured from the context's start edge.
-pub fn width(lines: &[LineBox]) -> f32 {
+///
+/// `limit` is the width the lines were broken into. White space that hangs at the end of a line
+/// counts only up to it: past it, the space hangs, and it does not make the context overflow.
+pub fn width(lines: &[LineBox], limit: Option<f32>) -> f32 {
     lines
         .iter()
-        .map(|line| line.offset + line.width)
+        .map(|line| {
+            let full = line.offset + line.width;
+            match limit {
+                Some(limit) if line.hanging > 0.0 => full.min(limit.max(full - line.hanging)),
+                _ => full,
+            }
+        })
         .fold(0.0_f32, f32::max)
 }
 
@@ -169,6 +182,7 @@ mod tests {
                         height: CssPx(10.0),
                         width: CssPx(40.0),
                         offset: CssPx(0.0),
+                        hanging: CssPx(0.0),
                     },
                     LineGeometry {
                         text: 5..9,
@@ -177,6 +191,7 @@ mod tests {
                         height: CssPx(10.0),
                         width: CssPx(30.0),
                         offset: CssPx(0.0),
+                        hanging: CssPx(0.0),
                     },
                 ],
                 size: Size::<CssPx, Css>::new(CssPx(40.0), CssPx(20.0)),

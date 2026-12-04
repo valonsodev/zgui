@@ -25,6 +25,13 @@ pub struct LineGeometry {
     /// How far the line's content is inset from the paragraph's start edge, after alignment and
     /// any indent.
     pub offset: CssPx,
+    /// How much of [`width`](LineGeometry::width) may hang past the edge of the line's box.
+    ///
+    /// This is the white space at the end of a line in text that wraps: it does not wrap, and it
+    /// does not make the line overflow. It is at the line's end edge, which is the left edge in a
+    /// right-to-left paragraph. Zero in text that does not wrap, where that white space is ordinary
+    /// content.
+    pub hanging: CssPx,
 }
 
 impl LineGeometry {

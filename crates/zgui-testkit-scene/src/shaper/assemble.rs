@@ -83,6 +83,7 @@ pub fn geometry(
             height: CssPx(ascent.0 + descent.0),
             width: CssPx(width),
             offset: CssPx(offset),
+            hanging: CssPx(0.0),
         });
         top = CssPx(top.0 + ascent.0 + descent.0);
     }
