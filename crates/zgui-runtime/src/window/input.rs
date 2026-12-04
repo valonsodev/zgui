@@ -674,11 +674,18 @@ impl Window {
         match default {
             FrameworkDefault::Focus { node, source } => self.move_focus(node, source, timestamp),
             FrameworkDefault::Activate(node) => {
+                // A pointer that activates is at the position of its release. The router can
+                // already have forgotten a finger that lifted, so the position comes from here.
+                let at = match event {
+                    SurfaceEvent::Pointer { event: pointer, .. } => Some(pointer.position),
+                    _ => None,
+                };
                 self.synthesize_pointer(
                     zgui_view_dom::id::to_view(node),
                     EventKind::Click,
                     modifiers,
                     button,
+                    at,
                     timestamp,
                 );
                 // A second press of the pointer on the same element, soon and near, is a double
@@ -700,6 +707,7 @@ impl Window {
                         EventKind::DoubleClick,
                         modifiers,
                         button,
+                        at,
                         timestamp,
                     );
                 }
@@ -1057,19 +1065,21 @@ impl Window {
         event: EventKind,
         timestamp: Timestamp,
     ) {
-        self.synthesize_pointer(node, event, Modifiers::NONE, None, timestamp);
+        self.synthesize_pointer(node, event, Modifiers::NONE, None, None, timestamp);
     }
 
     /// The same, with the modifiers and the button of the interaction that asked for it.
     ///
     /// An activation carries what the release carried, so a handler reads the same control and
-    /// shift state off a click as off the press behind it.
+    /// shift state off a click as off the press behind it. `at` is where the interaction
+    /// happened, when it was a pointer.
     pub(crate) fn synthesize_pointer(
         &mut self,
         node: zgui_view::NodeId,
         event: EventKind,
         modifiers: Modifiers,
         button: Option<zgui_vocab::PointerButton>,
+        at: Option<zgui_geom::Point<zgui_geom::CssPx, zgui_geom::Css>>,
         timestamp: Timestamp,
     ) {
         let Some(key) = zgui_view_dom::id::to_document(node) else {
@@ -1077,21 +1087,22 @@ impl Window {
         };
         // A synthesised activation is a pointer event at wherever the pointer is, because that is
         // what a handler reads off it. With no pointer on the surface it is at the origin.
-        let position = self
-            .router
-            .pointers()
-            .all()
-            .next()
-            .map(|(_, point)| {
-                zgui_geom::Point::new(
-                    zgui_geom::CssPx(point.x.0 / self.scale),
-                    zgui_geom::CssPx(point.y.0 / self.scale),
-                )
-            })
-            .unwrap_or(zgui_geom::Point::new(
-                zgui_geom::CssPx(0.0),
-                zgui_geom::CssPx(0.0),
-            ));
+        let position = at.unwrap_or_else(|| {
+            self.router
+                .pointers()
+                .all()
+                .next()
+                .map(|(_, point)| {
+                    zgui_geom::Point::new(
+                        zgui_geom::CssPx(point.x.0 / self.scale),
+                        zgui_geom::CssPx(point.y.0 / self.scale),
+                    )
+                })
+                .unwrap_or(zgui_geom::Point::new(
+                    zgui_geom::CssPx(0.0),
+                    zgui_geom::CssPx(0.0),
+                ))
+        });
         let mut pointer = zgui_vocab::PointerEvent::mouse(position);
         pointer.button = button;
         let payload = Payload::Pointer(pointer);

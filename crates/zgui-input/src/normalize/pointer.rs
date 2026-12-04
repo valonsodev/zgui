@@ -58,13 +58,18 @@ pub struct Pointers {
 
 impl Pointers {
     /// Records where `event`'s pointer now is, or forgets it when it has gone.
+    ///
+    /// A pointer has gone when it leaves or is cancelled. A pointer that cannot hover, such as a
+    /// finger, has also gone when it is released, because it sends no leave.
     pub fn observe(
         &mut self,
         action: PointerAction,
         event: &PointerEvent,
         scale: Scale<Css, Device>,
     ) {
-        if matches!(action, PointerAction::Left | PointerAction::Cancelled) {
+        let gone = matches!(action, PointerAction::Left | PointerAction::Cancelled)
+            || (action == PointerAction::Released && !event.kind.can_hover());
+        if gone {
             self.forget(event.id);
             return;
         }
@@ -97,7 +102,7 @@ impl Pointers {
 #[cfg(test)]
 mod tests {
     use zgui_geom::{CssPx, DevicePx, Point, Scale};
-    use zgui_vocab::{PointerAction, PointerEvent, PointerId};
+    use zgui_vocab::{PointerAction, PointerEvent, PointerId, PointerKind};
 
     use super::{Pointers, device_position};
 
@@ -139,6 +144,32 @@ mod tests {
             pointers.observe(PointerAction::Moved, &at(1.0, 1.0), Scale::new(1.0));
             pointers.observe(action, &at(1.0, 1.0), Scale::new(1.0));
             assert!(pointers.position_of(PointerId::MOUSE).is_none());
+        }
+    }
+
+    #[test]
+    fn a_released_pointer_is_forgotten_only_when_it_cannot_hover() {
+        for (kind, kept) in [
+            (PointerKind::Touch, false),
+            (PointerKind::Unknown, false),
+            (PointerKind::Pen, true),
+            (PointerKind::Mouse, true),
+        ] {
+            let mut pointers = Pointers::default();
+            let mut event = at(9.0, 9.0);
+            event.id = PointerId::new(1);
+            event.kind = kind;
+            pointers.observe(PointerAction::Pressed, &event, Scale::new(1.0));
+            assert!(
+                pointers.position_of(PointerId::new(1)).is_some(),
+                "{kind:?} pressed"
+            );
+            pointers.observe(PointerAction::Released, &event, Scale::new(1.0));
+            assert_eq!(
+                pointers.position_of(PointerId::new(1)).is_some(),
+                kept,
+                "{kind:?} released"
+            );
         }
     }
 
