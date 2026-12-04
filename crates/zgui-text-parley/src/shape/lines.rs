@@ -53,9 +53,10 @@ pub(crate) fn read(
     prefix: usize,
     wraps: bool,
 ) -> BrokenParagraph {
-    let mut lines = Vec::with_capacity(layout.len());
+    let count = shown(layout);
+    let mut lines = Vec::with_capacity(count);
     let mut boxes: SmallVec<[InlineBoxPlacement; 2]> = SmallVec::new();
-    for (index, line) in layout.lines().enumerate() {
+    for (index, line) in layout.lines().take(count).enumerate() {
         lines.push(line_box(&line, prefix, wraps, layout.is_rtl()));
         if has_boxes {
             collect_boxes(&line, index, &mut boxes);
@@ -64,11 +65,48 @@ pub(crate) fn read(
     BrokenParagraph {
         geometry: std::sync::Arc::new(TextGeometry {
             lines,
-            size: Size::new(CssPx(layout.width()), CssPx(layout.height())),
+            size: Size::new(CssPx(layout.width()), CssPx(height(layout, count))),
             is_rtl: layout.is_rtl(),
         }),
         boxes,
     }
+}
+
+/// How many of the engine's lines are real.
+///
+/// When white space at the very end of the text hangs, the engine breaks after it and adds one
+/// empty line, as if the space had wrapped. A browser adds no line there: the space hangs on the
+/// line it ends, and the caret stays at the end of that line. So that last line is left out. An
+/// empty last line after a forced break is a real line, where the caret goes after the break, and
+/// so is a last line that holds only an inline box.
+pub(crate) fn shown(layout: &parley::Layout<SlotBrush>) -> usize {
+    let count = layout.len();
+    if count < 2 {
+        return count;
+    }
+    let (Some(last), Some(before)) = (layout.get(count - 1), layout.get(count - 2)) else {
+        return count;
+    };
+    // A line holding only an inline box has no text either.
+    let empty = last.text_range().is_empty()
+        && !last
+            .items()
+            .any(|item| matches!(item, parley::PositionedLayoutItem::InlineBox(_)));
+    if empty && before.break_reason() == parley::BreakReason::Regular {
+        count - 1
+    } else {
+        count
+    }
+}
+
+/// The height of the first `count` lines.
+fn height(layout: &parley::Layout<SlotBrush>, count: usize) -> f32 {
+    let left_out: f32 = layout
+        .lines()
+        .skip(count)
+        .map(|line| line.metrics().line_height)
+        .sum();
+    layout.height() - left_out
 }
 
 /// One line's box, in the caller's string.
@@ -152,12 +190,13 @@ pub(crate) fn unchanged(
     wraps: bool,
 ) -> bool {
     let geometry = &last.geometry;
-    if geometry.lines.len() != layout.len()
+    let count = shown(layout);
+    if geometry.lines.len() != count
         || items.len() != layout.len()
         || has_boxes == last.boxes.is_empty()
         || geometry.is_rtl != layout.is_rtl()
         || !same_bits(geometry.size.width, CssPx(layout.width()))
-        || !same_bits(geometry.size.height, CssPx(layout.height()))
+        || !same_bits(geometry.size.height, CssPx(height(layout, count)))
     {
         return false;
     }
