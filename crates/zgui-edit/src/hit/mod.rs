@@ -157,7 +157,12 @@ impl LineMap {
             });
         };
         let half = cluster.advance.0 / 2.0;
-        let leading = if run.is_rtl() {
+        // A cluster with no width has no far half to land in. The one that matters is the break
+        // an empty line holds: its far edge is the start of the next line, so a point on the
+        // empty line has to land before it.
+        let leading = if cluster.advance.0 <= 0.0 {
+            true
+        } else if run.is_rtl() {
             into > half
         } else {
             into < half

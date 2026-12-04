@@ -15,7 +15,9 @@ use zgui_text::{
     BreakRequest, BrokenParagraph, ParagraphContent, ParagraphShaper, ShapedParagraph, StyledRun,
     TextMap,
 };
-use zgui_text_style::{ParagraphStyle, TextStyle};
+use zgui_text_style::{Direction, ParagraphStyle, TextStyle};
+
+mod support;
 
 /// A paragraph laid out at a width, and the map over it.
 struct Laid {
@@ -172,4 +174,59 @@ fn a_hit_is_mapped_back_through_the_offsets_the_source_actually_had() {
     let source = laid.map.to_source(hit, &map).expect("a mapped position");
     assert_eq!(source.run, 0);
     assert_eq!(source.offset, hit.offset + 2);
+}
+
+/// A point at `x` halfway down one line of a map.
+fn on_line(map: &LineMap, line: usize, x: f32) -> Point<CssPx, Css> {
+    let geometry = &map.lines()[line].geometry;
+    at(x, geometry.top.0 + geometry.height.0 / 2.0)
+}
+
+#[test]
+fn a_point_on_an_empty_line_lands_on_that_line() {
+    // The fixed-metrics shaper does not break at a newline, so this asks the real engine. It lays
+    // out the empty line as one cluster with no width: its own break, whose far edge is the start
+    // of the next line. A point anywhere on the empty line has to land before that break.
+    for direction in [Direction::LeftToRight, Direction::RightToLeft] {
+        let map = support::laid_out("abc\n\ndef", direction);
+        assert_eq!(map.lines().len(), 3, "{direction:?}");
+        let empty = &map.lines()[1];
+        assert!(
+            empty
+                .runs
+                .iter()
+                .flat_map(|run| &run.clusters)
+                .all(|cluster| cluster.advance == CssPx(0.0))
+                && !empty.runs.is_empty(),
+            "{direction:?}: the empty line holds its break, a cluster with no width"
+        );
+        for x in [-10.0, 0.0, 2.0, 20.0, 400.0, 700.0] {
+            let hit = map
+                .hit(on_line(&map, 1, x))
+                .expect("a point on a line hits it");
+            assert_eq!(
+                hit.offset, 4,
+                "{direction:?} x {x}: the empty line's only position"
+            );
+            assert_eq!(hit.affinity, Affinity::Downstream, "{direction:?} x {x}");
+            assert_eq!(hit.line, 1, "{direction:?} x {x}");
+            let caret = map
+                .caret(hit.offset, hit.affinity)
+                .expect("the hit has a caret");
+            assert_eq!(
+                caret.line, 1,
+                "{direction:?} x {x}: the caret is drawn there too"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_point_past_the_end_of_a_line_lands_before_its_break() {
+    let map = support::laid_out("abc\n\ndef", Direction::LeftToRight);
+    let hit = map
+        .hit(on_line(&map, 0, 400.0))
+        .expect("a point on a line hits it");
+    assert_eq!(hit.offset, 3, "after the c, not after the break");
+    assert_eq!(hit.line, 0);
 }
