@@ -91,7 +91,7 @@ impl Window {
         let layout = self.layout.borrow();
         let region = code_region_of_element(&layout, node)?;
         let located = Located::laid_out(&layout, &self.text, node)?;
-        let caret = located.caret(offset, affinity)?;
+        let caret = located.shown_caret(offset, affinity, crate::caret::caret_width(self.scale))?;
         let container = *layout.boxes_of(node).first()?;
         let (text, _) =
             zgui_layout::scroll_region::into_view::target_in(&layout, container, located.owner)?;

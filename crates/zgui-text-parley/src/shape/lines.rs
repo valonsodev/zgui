@@ -44,15 +44,19 @@ pub(crate) fn top(metrics: &parley::LineMetrics) -> f32 {
 /// `prefix` is how many bytes of directional control the engine's string carries in front of the
 /// caller's, and it is subtracted from every range reported here: a line range is an index into the
 /// string the caller generated, which never held those bytes.
+///
+/// `wraps` is whether the paragraph wraps. Only then does the white space at the end of a line
+/// hang.
 pub(crate) fn read(
     layout: &parley::Layout<SlotBrush>,
     has_boxes: bool,
     prefix: usize,
+    wraps: bool,
 ) -> BrokenParagraph {
     let mut lines = Vec::with_capacity(layout.len());
     let mut boxes: SmallVec<[InlineBoxPlacement; 2]> = SmallVec::new();
     for (index, line) in layout.lines().enumerate() {
-        lines.push(line_box(&line, prefix));
+        lines.push(line_box(&line, prefix, wraps, layout.is_rtl()));
         if has_boxes {
             collect_boxes(&line, index, &mut boxes);
         }
@@ -68,7 +72,12 @@ pub(crate) fn read(
 }
 
 /// One line's box, in the caller's string.
-fn line_box(line: &parley::Line<'_, SlotBrush>, prefix: usize) -> LineGeometry {
+fn line_box(
+    line: &parley::Line<'_, SlotBrush>,
+    prefix: usize,
+    wraps: bool,
+    rtl: bool,
+) -> LineGeometry {
     let metrics = line.metrics();
     LineGeometry {
         text: without_prefix(line.text_range(), prefix),
@@ -77,7 +86,37 @@ fn line_box(line: &parley::Line<'_, SlotBrush>, prefix: usize) -> LineGeometry {
         height: CssPx(metrics.line_height),
         width: CssPx(metrics.advance),
         offset: CssPx(metrics.offset + metrics.inline_min_coord),
+        hanging: CssPx(match (wraps, rtl) {
+            (false, _) => 0.0,
+            (true, false) => metrics.trailing_whitespace,
+            (true, true) => trailing_white_space(line),
+        }),
     }
+}
+
+/// The advance of the white space at the logical end of a line.
+///
+/// The engine measures this itself, but for a right-to-left run it looks at the run's logical
+/// start, so it reports zero for the space a right-to-left line ends in. This reads the clusters
+/// instead. It runs only for a right-to-left paragraph that wraps.
+fn trailing_white_space(line: &parley::Line<'_, SlotBrush>) -> f32 {
+    let mut clusters: SmallVec<[(usize, f32, bool); 16]> = SmallVec::new();
+    for run in line.runs() {
+        for cluster in run.clusters() {
+            clusters.push((
+                cluster.text_range().start,
+                cluster.advance(),
+                cluster.source_char().is_whitespace(),
+            ));
+        }
+    }
+    clusters.sort_unstable_by_key(|(start, _, _)| *start);
+    clusters
+        .iter()
+        .rev()
+        .take_while(|(_, _, white)| *white)
+        .map(|(_, advance, _)| advance)
+        .sum()
 }
 
 /// Writes how many items each line of `layout` holds into `out`.
@@ -110,6 +149,7 @@ pub(crate) fn unchanged(
     items: &[u32],
     has_boxes: bool,
     prefix: usize,
+    wraps: bool,
 ) -> bool {
     let geometry = &last.geometry;
     if geometry.lines.len() != layout.len()
@@ -126,7 +166,7 @@ pub(crate) fn unchanged(
         .zip(&geometry.lines)
         .zip(items)
         .all(|((line, kept), &count)| {
-            same_line(&line_box(&line, prefix), kept)
+            same_line(&line_box(&line, prefix, wraps, layout.is_rtl()), kept)
                 && u32::try_from(line.len()).ok() == Some(count)
         })
 }
@@ -139,6 +179,7 @@ fn same_line(a: &LineGeometry, b: &LineGeometry) -> bool {
         && same_bits(a.height, b.height)
         && same_bits(a.width, b.width)
         && same_bits(a.offset, b.offset)
+        && same_bits(a.hanging, b.hanging)
 }
 
 /// Whether two lengths are equal bit for bit, which tells `0.0` from `-0.0`.

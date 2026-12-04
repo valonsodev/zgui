@@ -310,7 +310,8 @@ pub fn plan_for(
         });
     }
     if visible
-        && let Some(caret) = located.caret(selection.focus, selection.affinity)
+        && let Some(caret) =
+            located.shown_caret(selection.focus, selection.affinity, caret_width(scale))
         && let Some(origin) = located.line_origin(caret.line)
     {
         marks.push(Mark {

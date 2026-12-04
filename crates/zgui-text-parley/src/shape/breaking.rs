@@ -107,12 +107,12 @@ pub(crate) fn break_lines(
         && !justified
         && !boxes_moved
         && !live.items.is_empty()
-        && lines::unchanged(layout, &engine.last, &live.items, has_boxes, prefix);
+        && lines::unchanged(layout, &engine.last, &live.items, has_boxes, prefix, wraps);
     let broken = if kept {
         counter::bump(Counter::TextLinesKept);
         engine.last.clone()
     } else {
-        let broken = lines::read(layout, has_boxes, prefix);
+        let broken = lines::read(layout, has_boxes, prefix, wraps);
         engine.last = broken.clone();
         broken
     };

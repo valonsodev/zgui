@@ -71,16 +71,40 @@ fn text_handler<V>(css: &str, view: V) -> Runtime
 where
     V: FnMut(&mut BuildCx<'_>) -> Box<dyn Anchor> + 'static,
 {
+    engine_handler(
+        css,
+        Box::new(|| {
+            Box::new(zgui_layout::Paragraphs::new(
+                zgui_testkit_scene::MonoShaper::new(),
+            ))
+        }),
+        view,
+    )
+}
+
+/// The same, with the fixed face shaped by a text engine the test gives.
+///
+/// For a test that needs the fixed face to break lines in a way [`MonoShaper`] does not.
+///
+/// [`MonoShaper`]: zgui_testkit_scene::MonoShaper
+pub fn app_with_engine<V>(css: &str, engine: zgui_runtime::TextFactory, view: V) -> Harness<Runtime>
+where
+    V: FnMut(&mut BuildCx<'_>) -> Box<dyn Anchor> + 'static,
+{
+    Harness::new(engine_handler(css, engine, view))
+}
+
+/// The application over one text engine.
+fn engine_handler<V>(css: &str, engine: zgui_runtime::TextFactory, view: V) -> Runtime
+where
+    V: FnMut(&mut BuildCx<'_>) -> Box<dyn Anchor> + 'static,
+{
     App::new()
         .with_title("test")
         .with_size(400.0, 300.0)
         .with_stylesheet(css)
         .with_renderer(Box::new(capture))
-        .with_text_engine(Box::new(|| {
-            Box::new(zgui_layout::Paragraphs::new(
-                zgui_testkit_scene::MonoShaper::new(),
-            ))
-        }))
+        .with_text_engine(engine)
         .with_glyph_raster(Box::new(|| {
             std::sync::Arc::new(zgui_testkit_scene::MonoRaster::new())
         }))
