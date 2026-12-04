@@ -417,7 +417,26 @@ fn read(engine: &ShapedLayout, has_boxes: bool, wraps: bool) -> BrokenParagraph 
     let prefix = engine.prefix;
     let mut lines = Vec::new();
     let mut boxes: SmallVec<[InlineBoxPlacement; 2]> = SmallVec::new();
-    for (index, line) in layout.lines().enumerate() {
+    // The engine ends text whose last white space hangs with an empty line, and the shaper leaves
+    // that line out. A line after a forced break, or holding an inline box, stays.
+    let mut count = layout.len();
+    if count >= 2
+        && let (Some(last), Some(before)) = (layout.get(count - 1), layout.get(count - 2))
+        && last.text_range().is_empty()
+        && !last
+            .items()
+            .any(|item| matches!(item, parley::PositionedLayoutItem::InlineBox(_)))
+        && before.break_reason() == parley::BreakReason::Regular
+    {
+        count -= 1;
+    }
+    let left_out: f32 = layout
+        .lines()
+        .skip(count)
+        .map(|line| line.metrics().line_height)
+        .sum();
+    let height = layout.height() - left_out;
+    for (index, line) in layout.lines().take(count).enumerate() {
         let metrics = line.metrics();
         let ascent = metrics.ascent.round();
         let descent = metrics.descent.round();
@@ -451,7 +470,7 @@ fn read(engine: &ShapedLayout, has_boxes: bool, wraps: bool) -> BrokenParagraph 
     BrokenParagraph {
         geometry: Arc::new(TextGeometry {
             lines,
-            size: Size::new(CssPx(layout.width()), CssPx(layout.height())),
+            size: Size::new(CssPx(layout.width()), CssPx(height)),
             is_rtl: layout.is_rtl(),
         }),
         boxes,

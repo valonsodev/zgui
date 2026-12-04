@@ -6,12 +6,17 @@ use std::sync::Arc;
 
 use support::Fixture;
 use zgui_geom::CssPx;
-use zgui_text::{BreakRequest, LineGeometry, ParagraphShaper};
+use zgui_text::{BreakRequest, LineGeometry, ParagraphShaper, TextGeometry};
 use zgui_text_parley::Controls;
 use zgui_text_style::{Direction, TextStyle, WrapMode};
 
 /// The lines of `text` broken at `width`, in one direction and wrap mode.
 fn lines(text: &str, direction: Direction, wrap: WrapMode, width: f32) -> Vec<LineGeometry> {
+    broken(text, direction, wrap, width).lines.clone()
+}
+
+/// The geometry of `text` broken at `width`, in one direction and wrap mode.
+fn broken(text: &str, direction: Direction, wrap: WrapMode, width: f32) -> Arc<TextGeometry> {
     let (_fonts, mut shaper) = support::shaper(Controls::Mark);
     let mut fixture = Fixture::new(text, direction);
     let style = TextStyle {
@@ -25,7 +30,7 @@ fn lines(text: &str, direction: Direction, wrap: WrapMode, width: f32) -> Vec<Li
         &mut shaped,
         &BreakRequest::new(&content, Some(CssPx(width))),
     );
-    broken.geometry.lines.clone()
+    broken.geometry
 }
 
 /// The advance of `text` on one line that is wide enough for it.
@@ -81,4 +86,30 @@ fn in_right_to_left_text_the_space_hangs_past_the_left_edge() {
         lines[0].offset.0 < 0.0,
         "the line starts left of the edge, by the space: {lines:?}"
     );
+}
+
+#[test]
+fn a_space_that_hangs_at_the_end_of_the_text_adds_no_line() {
+    // The engine breaks after the space and adds an empty line. A browser adds none: the space
+    // hangs, and the caret stays after it at the end of the line.
+    let width = advance("abc def") + 1.0;
+    let fits = broken("abc def", Direction::LeftToRight, WrapMode::Wrap, width);
+    let spaced = broken("abc def ", Direction::LeftToRight, WrapMode::Wrap, width);
+    assert_eq!(spaced.lines.len(), 1, "{spaced:?}");
+    assert_eq!(spaced.lines[0].text, 0..8);
+    assert_eq!(spaced.size.height, fits.size.height, "the paragraph grew");
+    // The next character starts the next line.
+    let next = lines("abc def x", Direction::LeftToRight, WrapMode::Wrap, width);
+    assert_eq!(next.len(), 2);
+}
+
+#[test]
+fn a_forced_break_at_the_end_still_ends_in_an_empty_line() {
+    let lines = lines("abc\n", Direction::LeftToRight, WrapMode::Wrap, 1_000.0);
+    assert_eq!(
+        lines.len(),
+        2,
+        "the caret after the break has a line to go to"
+    );
+    assert!(lines[1].text.is_empty());
 }
