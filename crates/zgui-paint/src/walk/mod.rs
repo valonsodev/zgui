@@ -1024,6 +1024,12 @@ impl Pass<'_, '_> {
                 zgui_layout::FragmentKind::Vector => fragment
                     .node
                     .map_or(0, |node| self.input.vectors.revision(node)),
+                // Layout can reuse a paragraph slot while a hidden line still has a replay
+                // record. Compare the shaping key as well as the slot in the fragment kind.
+                zgui_layout::FragmentKind::Line { paragraph, .. }
+                | zgui_layout::FragmentKind::TextRun { paragraph, .. } => {
+                    store.paragraph_key(paragraph).map_or(0, |key| key.0)
+                }
                 _ => 0,
             },
             cut: store.fragment_extra(fragment).content_hash,

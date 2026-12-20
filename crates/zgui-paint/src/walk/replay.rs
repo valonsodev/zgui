@@ -87,12 +87,8 @@ pub struct Painted {
     /// pointer stream, and one that does misses exactly when the pointer moves. That is the same
     /// mechanism [`Painted::custom`] is, for the same reason.
     pub pointer: u64,
-    /// The revision of the outside content the fragment draws, and zero for every other kind.
-    ///
-    /// A replaced fragment names its node and a drawing fragment names its curves' source; both
-    /// names stay put while what they resolve to changes. For a record dropped at the end of
-    /// every unvisited frame the box rebuild that accompanies such a change was protection
-    /// enough; a record kept across frames needs the change in its own signature.
+    /// The revision of replaced or vector content, the shaping key for a line or text run,
+    /// or zero otherwise. The fragment can keep the same kind while its content changes.
     pub content: u64,
     /// A fingerprint of where a line is cut and marked, and zero for every other fragment.
     ///

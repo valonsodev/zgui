@@ -333,3 +333,43 @@ fn glyph_sprites_land_on_whole_pixels_under_a_line_box_that_does_not() {
 
     app.shut_down();
 }
+
+#[test]
+fn text_changed_while_hidden_draws_the_latest_glyphs_on_reveal() {
+    use zgui_reactive::RwSignal;
+    use zgui_reactive::prelude::{Get, Set};
+
+    let hidden = RwSignal::new(false);
+    let label = RwSignal::new("abc");
+    let mut app = support::app_with_text(
+        "root { display: block } .hidden { opacity: 0 } text { display: block }",
+        move |cx: &mut BuildCx<'_>| {
+            Box::new(
+                zgui_elements::column()
+                    .class("root")
+                    .class_toggle(zgui_view::ClassName::new("hidden"), move || hidden.get())
+                    .child(zgui_elements::text().child(move || label.get()))
+                    .into_view()
+                    .build(cx),
+            )
+        },
+    );
+    app.settle(8);
+    let tiles = |app: &zgui_platform_headless::Harness<zgui_runtime::Runtime>| {
+        let sprites = &app.app().windows()[0].scene().primitives.mono_sprites;
+        sprites.iter().map(|glyph| glyph.tile).collect::<Vec<_>>()
+    };
+    let before = tiles(&app);
+    assert_eq!(before.len(), 3);
+
+    hidden.set(true);
+    app.settle(8);
+    // The first edit frees the original paragraph slot. The next can reuse it.
+    for text in ["bac", "cba"] {
+        label.set(text);
+        app.settle(8);
+    }
+    hidden.set(false);
+    app.settle(8);
+    assert_eq!(tiles(&app), [before[2], before[1], before[0]]);
+}
