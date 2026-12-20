@@ -13,7 +13,7 @@ use std::rc::Rc;
 use zgui_dom::side::observed::ObservedMask;
 use zgui_elements::r#box;
 use zgui_geom::{Device, DevicePx, Point, Rect, Size};
-use zgui_view::{Anchor, IntoView, NodeId, Observed, ObservedValue, View};
+use zgui_view::{Anchor, IntoView, NodeId, NodeRef, Observed, ObservedValue, View, events};
 
 use crate::support::Window;
 
@@ -165,5 +165,55 @@ fn an_observation_of_a_node_that_has_gone_is_dropped_when_the_frame_ends() {
 
     drop(handle);
     assert_eq!(window.backend.observation_count(), 0);
+    window.window.unmount();
+}
+
+#[test]
+fn dropping_a_listener_at_frame_end_releases_its_owners_observation() {
+    let window = Window::open();
+    window
+        .window
+        .with(|| zgui_view::provide_host(window.cx.host().clone()));
+
+    // The listener keeps this scope alive. Its observation is on a node that survives removal.
+    let mut built = window.window.owner().child().with(|| {
+        let root = NodeRef::new();
+        root.bind(window.root, &window.dom, window.cx.host());
+        let _size = root.observe_content_size();
+        r#box().on(events::CLICK, |_| {}).build(&mut window.cx.cx())
+    });
+    built.mount(&window.dom, window.root, None);
+    built.unmount(&window.dom);
+    drop(built);
+    assert_eq!(mask(&window, window.root), ObservedMask::CONTENT_SIZE);
+
+    window.backend.end_frame();
+    assert_eq!(window.backend.handler_count(), 0);
+    assert_eq!(window.backend.observation_count(), 0);
+    assert_eq!(mask(&window, window.root), ObservedMask::empty());
+    window.window.unmount();
+}
+
+#[test]
+fn dropping_a_sink_at_frame_end_can_release_another_observation() {
+    let window = Window::open();
+    let mut built = window.window.with(|| r#box().build(&mut window.cx.cx()));
+    built.mount(&window.dom, window.root, None);
+    let root = window
+        .dom
+        .observe(window.root, Observed::ContentSize, Rc::new(|_| {}));
+    let handle = window.dom.observe(
+        built.node(),
+        Observed::BorderBox,
+        Rc::new(move |_| {
+            let _keep_alive = &root;
+        }),
+    );
+
+    built.unmount(&window.dom);
+    window.backend.end_frame();
+    assert_eq!(window.backend.observation_count(), 0);
+    assert_eq!(mask(&window, window.root), ObservedMask::empty());
+    drop(handle);
     window.window.unmount();
 }

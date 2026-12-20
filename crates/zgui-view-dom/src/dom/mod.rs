@@ -380,8 +380,16 @@ impl DocumentDom {
     pub fn end_frame(&self) {
         let mut document = self.document.borrow_mut();
         zgui_dom::arena::end_frame(&mut document);
-        self.handlers.borrow_mut().retain_live(&document);
-        self.observations.borrow_mut().retain_live(&document);
+        // A callback can hold the last reference to a scope whose cleanup uses the document
+        // or either table. Unlink all dead callbacks before dropping any of their captures.
+        let handlers: Vec<_> = self.handlers.borrow_mut().extract_dead(&document).collect();
+        let sinks: Vec<_> = self
+            .observations
+            .borrow_mut()
+            .extract_dead(&document)
+            .collect();
+        drop(document);
+        drop((handlers, sinks));
     }
 
     /// The window's root and its overlay layers.

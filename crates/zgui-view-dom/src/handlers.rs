@@ -72,7 +72,13 @@ impl Handlers {
     /// registered on by exactly as long as the removal is deferred, and this is what ends that.
     /// Without it every unmounted view leaves its captured state alive for the life of the window.
     pub fn retain_live(&mut self, document: &Document) {
+        self.extract_dead(document).for_each(drop);
+    }
+
+    /// Yields removed handlers so the caller can release their captures after the borrow ends.
+    pub(crate) fn extract_dead(&mut self, document: &Document) -> impl Iterator<Item = Handler> {
         self.entries
-            .retain(|_, (node, _)| crate::id::is_live(document, *node));
+            .extract_if(move |_, (node, _)| !crate::id::is_live(document, *node))
+            .map(|(_, (_, handler))| handler)
     }
 }

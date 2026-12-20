@@ -137,8 +137,18 @@ impl Observations {
     /// document has nothing left to deregister against, and an entry kept past its node goes on
     /// holding a signal that nothing will ever write again.
     pub fn retain_live(&mut self, document: &Document) {
+        self.extract_dead(document).for_each(drop);
+    }
+
+    /// Yields removed sinks so the caller can release their captures after the borrow ends.
+    pub(crate) fn extract_dead(
+        &mut self,
+        document: &Document,
+    ) -> impl Iterator<Item = ObservationSink> {
         self.entries
-            .retain(|(node, _), _| crate::id::is_live(document, *node));
+            .extract_if(move |(node, _), _| !crate::id::is_live(document, *node))
+            .flat_map(|(_, watchers)| watchers.sinks)
+            .map(|(_, sink)| sink)
     }
 
     /// Which of `node`'s measurements are being watched.
