@@ -245,6 +245,8 @@ fn inline_box(geometry: &InlineBoxGeometry, prefix: usize) -> parley::InlineBox 
         index: geometry.offset + prefix,
         width: geometry.width.0,
         height: geometry.shaper_height().0,
+        baseline: None,
+        vertical_align: Default::default(),
     }
 }
 

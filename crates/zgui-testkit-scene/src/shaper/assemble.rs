@@ -83,6 +83,21 @@ pub fn geometry(
             height: CssPx(ascent.0 + descent.0),
             width: CssPx(width),
             offset: CssPx(offset),
+            hanging: if request.runs.first().is_some_and(|run| {
+                run.style.wrap_mode == zgui_text_style::WrapMode::Wrap
+                    && run.style.white_space == zgui_text_style::WhiteSpaceCollapse::Preserve
+            }) {
+                CssPx(
+                    clusters[start..end]
+                        .iter()
+                        .rev()
+                        .take_while(|cluster| cluster.breakable)
+                        .map(|cluster| cluster.advance.0)
+                        .sum(),
+                )
+            } else {
+                CssPx::ZERO
+            },
         });
         top = CssPx(top.0 + ascent.0 + descent.0);
     }

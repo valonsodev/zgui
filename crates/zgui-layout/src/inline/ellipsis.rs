@@ -186,11 +186,16 @@ pub fn clips_inline_axis(style: &ComputedStyle) -> bool {
 /// The question that keeps the property cheap: a label is given `text-overflow: ellipsis` against
 /// the day its text is too long, and on every other day this is one comparison per line and nothing
 /// is shaped, measured or recorded.
-pub(crate) fn any_overflows(lines: &[LineBox], available: f32, tolerance: f32) -> Overflowing {
+pub(crate) fn any_overflows(
+    lines: &[LineBox],
+    available: f32,
+    tolerance: f32,
+    is_rtl: bool,
+) -> Overflowing {
     let mut overflowing = Overflowing::default();
     for line in lines {
-        overflowing.start |= overflows_start(line, tolerance);
-        overflowing.end |= overflows_end(line, available, tolerance);
+        overflowing.start |= overflows_start(line, tolerance, is_rtl);
+        overflowing.end |= overflows_end(line, available, tolerance, is_rtl);
     }
     overflowing
 }
@@ -212,8 +217,9 @@ impl Overflowing {
 }
 
 /// Whether one line reaches past the inline-end edge of the width it was broken at.
-fn overflows_end(line: &LineBox, available: f32, tolerance: f32) -> bool {
-    line.offset + line.width > available + tolerance
+fn overflows_end(line: &LineBox, available: f32, tolerance: f32, is_rtl: bool) -> bool {
+    let hanging = if is_rtl { 0.0 } else { line.hanging };
+    line.offset + line.width - hanging > available + tolerance
 }
 
 /// Whether one line begins before the inline-start edge.
@@ -221,8 +227,9 @@ fn overflows_end(line: &LineBox, available: f32, tolerance: f32) -> bool {
 /// A line does that when something put it there — a negative `text-indent`, or an end-aligned line
 /// wider than its box — and it is cut off at that end by the same box overflow, so it is marked at
 /// that end too.
-fn overflows_start(line: &LineBox, tolerance: f32) -> bool {
-    line.offset < -tolerance
+fn overflows_start(line: &LineBox, tolerance: f32, is_rtl: bool) -> bool {
+    let hanging = if is_rtl { line.hanging } else { 0.0 };
+    line.offset + hanging < -tolerance
 }
 
 /// Marks every line that does not fit, given the marks the context is cutting with.
@@ -235,10 +242,11 @@ pub(crate) fn annotate<C: MeasureContent>(
     source: &EllipsisSource,
     available: f32,
     tolerance: f32,
+    is_rtl: bool,
 ) {
     for (index, line) in lines.iter_mut().enumerate() {
-        let at_start = overflows_start(line, tolerance);
-        if !(at_start || overflows_end(line, available, tolerance)) {
+        let at_start = overflows_start(line, tolerance, is_rtl);
+        if !(at_start || overflows_end(line, available, tolerance, is_rtl)) {
             continue;
         }
         // `clip`, which is the initial value, has no mark on this side: the box's own overflow

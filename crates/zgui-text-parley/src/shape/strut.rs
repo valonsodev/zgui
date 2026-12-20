@@ -70,11 +70,11 @@ fn measure(
     let x_height = line
         .runs()
         .next()
-        .and_then(|run| run.metrics().x_height)
+        .and_then(|run| run.font_metrics().x_height)
         .unwrap_or(0.0);
     StrutMetrics {
-        font_ascent: CssPx(metrics.ascent),
-        font_descent: CssPx(metrics.descent),
+        font_ascent: CssPx(metrics.baseline - metrics.content_block_min_coord),
+        font_descent: CssPx(metrics.content_block_max_coord - metrics.baseline),
         line_height: CssPx(metrics.line_height),
         x_height: CssPx(x_height),
         font_size: style.size,

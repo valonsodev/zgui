@@ -64,6 +64,8 @@ pub struct Located {
     pub transform: Option<zgui_scene::SpatialId>,
     /// The lines and their clusters.
     pub lines: LineMap,
+    /// Whether trailing white space hangs on the left.
+    pub is_rtl: bool,
     /// How to get between the shaper's string and the document's.
     pub map: std::sync::Arc<TextMap>,
     /// How many bytes each source run holds, in document order.
@@ -116,6 +118,9 @@ impl Located {
     ) -> Option<Self> {
         let box_ = text_box(layout, node)?;
         let resolution = layout.inline_resolution(box_)?;
+        let available = layout
+            .layout_of(box_)
+            .map_or(f32::INFINITY, |b| b.content_box().size.width.0);
         let geometry: Vec<LineGeometry> = resolution
             .lines
             .iter()
@@ -126,6 +131,7 @@ impl Located {
                 height: CssPx(line.height()),
                 width: CssPx(line.width),
                 offset: CssPx(line.offset),
+                hanging: CssPx(line.overhang(available, resolution.is_rtl)),
             })
             .collect();
         let key = resolution.key;
@@ -148,6 +154,7 @@ impl Located {
             origin: Point::new(DevicePx(0.0), DevicePx(0.0)),
             transform: None,
             lines,
+            is_rtl: resolution.is_rtl,
             map: resolution.map.clone(),
             runs,
         })
@@ -236,7 +243,7 @@ impl Located {
         Some((self.to_model(source), hit.affinity))
     }
 
-    /// Where the caret for a model offset is drawn, in the paragraph's own coordinates.
+    /// The shaped caret position before fitting it to the wrap edge.
     ///
     /// A field a person has just emptied is the one paragraph no offset maps through. The map
     /// records the stretches of source text that survived generation, and a paragraph holding
@@ -252,6 +259,31 @@ impl Located {
             None => return None,
         };
         self.lines.caret(generated, affinity)
+    }
+
+    /// Keep the displayed caret within the wrap edge while retaining the full
+    /// cluster positions for hit testing and vertical movement.
+    pub(crate) fn shown_caret(
+        &self,
+        offset: usize,
+        affinity: Affinity,
+        width: f32,
+    ) -> Option<Caret> {
+        let mut caret = self.caret(offset, affinity)?;
+        let line = &self.lines.lines()[caret.line].geometry;
+        let hanging = line.hanging.0;
+        if hanging > 0.0 {
+            let x = caret.origin.x.0;
+            if self.is_rtl {
+                caret.origin.x = CssPx(x.max(line.offset.0 + hanging));
+            } else {
+                let edge = line.offset.0 + line.width.0 - hanging;
+                if x >= edge {
+                    caret.origin.x = CssPx((edge - width).max(0.0));
+                }
+            }
+        }
+        Some(caret)
     }
 
     /// The bands a model range is painted as, in the paragraph's own coordinates.

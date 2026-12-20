@@ -664,8 +664,8 @@ impl ViewHost for RuntimeHost {
                 zgui_view::TextAffinity::Upstream => zgui_edit::Affinity::Upstream,
                 zgui_view::TextAffinity::Downstream => zgui_edit::Affinity::Downstream,
             };
-            let caret = located.caret(position.offset, affinity)?;
             let width = crate::caret::caret_width(self.scale.get());
+            let caret = located.shown_caret(position.offset, affinity, width)?;
             Some(placed_rect(
                 located,
                 placements,

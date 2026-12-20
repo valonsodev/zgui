@@ -52,6 +52,14 @@ pub(crate) fn visit_line(
     }
 }
 
+/// The rasteriser stores normalized variation coordinates as raw F2Dot14 values.
+pub(crate) fn coords(run: &parley::Run<'_, SlotBrush>) -> smallvec::SmallVec<[i16; 4]> {
+    run.normalized_coords()
+        .iter()
+        .map(|coord| coord.to_bits())
+        .collect()
+}
+
 /// One engine run, described the way a rasteriser needs it.
 ///
 /// `prefix` is how many bytes of directional control lead the engine's string; the run's text
@@ -68,7 +76,7 @@ fn described<'a>(
     run_of(
         fonts,
         text.font(),
-        text.normalized_coords(),
+        &coords(&text),
         text.font_size(),
         synthesis.embolden(),
         synthesis.skew().unwrap_or(0.0),

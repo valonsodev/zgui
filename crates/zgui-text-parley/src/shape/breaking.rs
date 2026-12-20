@@ -92,12 +92,7 @@ pub(crate) fn break_lines(
             request.bands,
         );
     }
-    layout.align(
-        alignment,
-        AlignmentOptions {
-            align_when_overflowing: false,
-        },
-    );
+    layout.align(alignment, AlignmentOptions::default());
 
     // A width step in a drag mostly gives the lines of the step before it. The engine has broken
     // the glyphs again here, so painting reads the new break. The reported lines and box

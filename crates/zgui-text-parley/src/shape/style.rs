@@ -11,7 +11,7 @@ use zgui_geom::CssPx;
 use zgui_text::Brush;
 use zgui_text_style::{
     FamilyName, FontFamilyList, LineHeight as CssLineHeight, OverflowWrap as CssOverflowWrap,
-    TextStyle, WordBreak as CssWordBreak, WrapMode,
+    TextStyle, WhiteSpaceCollapse as CssWhiteSpace, WordBreak as CssWordBreak, WrapMode,
 };
 
 use crate::font::resolve::generic_family;
@@ -75,6 +75,12 @@ impl Lists {
                 CssOverflowWrap::BreakWord => OverflowWrap::BreakWord,
                 CssOverflowWrap::Anywhere => OverflowWrap::Anywhere,
             },
+            white_space_collapse: match style.white_space {
+                CssWhiteSpace::Collapse => parley::WhiteSpaceCollapse::Collapse,
+                CssWhiteSpace::Preserve => parley::WhiteSpaceCollapse::Preserve,
+                CssWhiteSpace::PreserveBreaks => parley::WhiteSpaceCollapse::PreserveBreaks,
+                CssWhiteSpace::BreakSpaces => parley::WhiteSpaceCollapse::BreakSpaces,
+            },
             text_wrap_mode: match style.wrap_mode {
                 WrapMode::Wrap => TextWrapMode::Wrap,
                 WrapMode::NoWrap => TextWrapMode::NoWrap,
@@ -116,6 +122,7 @@ impl LoweredStyle {
             StyleProperty::WordBreak(lowered.word_break),
             StyleProperty::OverflowWrap(lowered.overflow_wrap),
             StyleProperty::TextWrapMode(lowered.text_wrap_mode),
+            StyleProperty::WhiteSpaceCollapse(lowered.white_space_collapse),
             StyleProperty::Brush(lowered.brush),
         ];
         Self { properties }

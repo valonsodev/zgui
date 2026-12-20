@@ -242,9 +242,10 @@ impl std::fmt::Debug for Pattern {
             )
         }) {
             Some(unparsed) => {
-                let res = f.write_str(unsafe {
+                let printable = unsafe {
                     &CStr::from_ptr(unparsed.as_ptr() as *const c_char).to_string_lossy()
-                });
+                };
+                let res = f.write_str(printable);
                 unsafe {
                     ffi_dispatch!(
                         feature = "fontconfig-dlopen",
@@ -775,8 +776,13 @@ impl SystemFonts {
             config.substitute(&mut pattern, FcMatchPattern);
 
             // We enable the "trim" option here which ignores later fonts if
-            // they provide no new Unicode coverage.
-            let font_set = config.font_sort(&pattern, true).unwrap();
+            // they provide no new Unicode coverage. On error this generic
+            // family simply has no members; in particular `font_sort` errors
+            // with `NoMatch` when there are no fonts to sort at all (e.g. a
+            // fontconfig configuration exposing an empty system font set).
+            let Ok(font_set) = config.font_sort(&pattern, true) else {
+                continue;
+            };
 
             // There are a lot of duplicate font families in the substituted
             // pattern. Keep track of which ones have already been added to the
@@ -997,7 +1003,7 @@ impl SystemFonts {
             return None;
         }
 
-        Some(FamilyInfo::new(name.clone(), font_infos))
+        Some(FamilyInfo::new(name, font_infos))
     }
 
     // ZGUI-PATCH: the fontconfig half of `family_uncached`: the faces of one family, before any

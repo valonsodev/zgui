@@ -39,6 +39,8 @@ pub struct LineBox {
     pub width: f32,
     /// How far in from the context's start edge the content begins.
     pub offset: f32,
+    /// Trailing white space allowed to extend past the inline end.
+    pub hanging: f32,
     /// Where the line is cut off, when it reaches past its box and the box marks the cut.
     ///
     /// Absent for every line that fits, which is nearly all of them, and absent for a box whose
@@ -48,6 +50,24 @@ pub struct LineBox {
 }
 
 impl LineBox {
+    /// The space hanging outside the actual box. The breaker gets a small
+    /// tolerance which must not become scrollable space or move the caret.
+    pub fn overhang(&self, available: f32, is_rtl: bool) -> f32 {
+        if self.hanging <= 0.0 {
+            return 0.0;
+        }
+        let excess = if is_rtl {
+            -self.offset
+        } else {
+            self.offset + self.width - available
+        };
+        if excess <= self.hanging + super::measure::BREAK_TOLERANCE {
+            excess.max(0.0)
+        } else {
+            self.hanging
+        }
+    }
+
     /// The baseline, measured down from the top of the context's content box.
     pub fn baseline(&self) -> f32 {
         self.top + self.extents.above
@@ -98,6 +118,7 @@ pub fn compute(
             ink: extents.union(content),
             width: line.width.0,
             offset: line.offset.0,
+            hanging: line.hanging.0,
             ellipsis: None,
         });
         top += extents.height();
@@ -126,6 +147,18 @@ pub fn width(lines: &[LineBox]) -> f32 {
     lines
         .iter()
         .map(|line| line.offset + line.width)
+        .fold(0.0_f32, f32::max)
+}
+
+/// Keep the full advance up to the wrap edge. Only hanging space on the right
+/// can be discounted from the rightmost extent. A long word still overflows.
+pub(crate) fn width_in(lines: &[LineBox], available: f32, is_rtl: bool) -> f32 {
+    if is_rtl {
+        return width(lines);
+    }
+    lines
+        .iter()
+        .map(|line| line.offset + line.width - line.overhang(available, false))
         .fold(0.0_f32, f32::max)
 }
 
@@ -169,6 +202,7 @@ mod tests {
                         height: CssPx(10.0),
                         width: CssPx(40.0),
                         offset: CssPx(0.0),
+                        hanging: CssPx::ZERO,
                     },
                     LineGeometry {
                         text: 5..9,
@@ -177,6 +211,7 @@ mod tests {
                         height: CssPx(10.0),
                         width: CssPx(30.0),
                         offset: CssPx(0.0),
+                        hanging: CssPx::ZERO,
                     },
                 ],
                 size: Size::<CssPx, Css>::new(CssPx(40.0), CssPx(20.0)),

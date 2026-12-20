@@ -25,6 +25,8 @@ pub struct LineGeometry {
     /// How far the line's content is inset from the paragraph's start edge, after alignment and
     /// any indent.
     pub offset: CssPx,
+    /// The portion of [`width`](Self::width) that hangs past the inline end.
+    pub hanging: CssPx,
 }
 
 impl LineGeometry {

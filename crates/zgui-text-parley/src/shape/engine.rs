@@ -82,7 +82,7 @@ impl ShapedLayout {
 #[doc(hidden)]
 pub const LAYOUT_SIZE: usize = core::mem::size_of::<parley::Layout<SlotBrush>>();
 
-/// Approximate sizes of the per-item records parley 0.11 keeps in private vectors.
+/// Approximate sizes of the per-item records parley 0.12 keeps in private vectors.
 ///
 /// The records are private, so their sizes are estimated from their fields. The public metric
 /// structs inside them are measured.
@@ -128,7 +128,7 @@ impl Live {
         let layout = &self.layout;
         let mut bytes = core::mem::size_of::<Live>()
             + core::mem::size_of_val(layout.styles())
-            + core::mem::size_of_val(layout.inline_boxes())
+            + layout.inline_boxes().len() * core::mem::size_of::<parley::InlineBox>()
             + self.reach.heap_bytes();
         for line in layout.lines() {
             bytes += record::LINE
@@ -138,7 +138,7 @@ impl Live {
                 // A cluster with one plain glyph holds it inline, so the clusters alone are
                 // counted.
                 bytes += record::RUN
-                    + core::mem::size_of::<parley::RunMetrics>()
+                    + core::mem::size_of_val(run.font_metrics())
                     + core::mem::size_of_val(run.normalized_coords())
                     + run.len() * record::CLUSTER;
             }

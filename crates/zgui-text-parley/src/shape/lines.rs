@@ -6,17 +6,9 @@ use zgui_text::{BrokenParagraph, InlineBoxPlacement, LineGeometry, TextGeometry}
 
 use crate::shape::brush::SlotBrush;
 
-/// Where a line starts, with a negative leading kept.
-///
-/// The engine clamps a negative leading to zero for `block_min_coord`. CSS keeps it: a line height
-/// tighter than the face puts the glyphs outside the line box, above and below alike. The engine
-/// quantizes, so it rounds the ascent and the descent and gives the smaller half of the leading to
-/// the space above, and this repeats that arithmetic.
+/// The top of the line box, including any negative leading.
 pub(crate) fn top(metrics: &parley::LineMetrics) -> f32 {
-    let ascent = metrics.ascent.round();
-    let descent = metrics.descent.round();
-    let above = ((metrics.line_height - (ascent + descent)) * 0.5).floor();
-    metrics.baseline - ascent - above
+    metrics.block_min_coord
 }
 
 /// The lines and the box they fill, plus where the atomic inlines landed.
@@ -77,6 +69,7 @@ fn line_box(line: &parley::Line<'_, SlotBrush>, prefix: usize) -> LineGeometry {
         height: CssPx(metrics.line_height),
         width: CssPx(metrics.advance),
         offset: CssPx(metrics.offset + metrics.inline_min_coord),
+        hanging: CssPx(metrics.hanging_advance),
     }
 }
 
@@ -139,6 +132,7 @@ fn same_line(a: &LineGeometry, b: &LineGeometry) -> bool {
         && same_bits(a.height, b.height)
         && same_bits(a.width, b.width)
         && same_bits(a.offset, b.offset)
+        && same_bits(a.hanging, b.hanging)
 }
 
 /// Whether two lengths are equal bit for bit, which tells `0.0` from `-0.0`.

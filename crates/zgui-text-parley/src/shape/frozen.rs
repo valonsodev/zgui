@@ -25,10 +25,8 @@
 //!
 //! # When the breaker gives the same lines at every width
 //!
-//! The engine's breaker can break a line that may not wrap in one case only: at the first cluster
-//! of the paragraph it reads the wrap mode of no cluster before it, which is `wrap`, so a space
-//! there that does not fit ends a line. A paragraph whose first cluster is a space is therefore
-//! not frozen. Every line but the last must end at a forced break; [`freeze`] checks it.
+//! Only paragraphs with wrapping disabled are eligible. The first cluster
+//! must not be a space, and each line except the last must end in a forced break.
 //!
 //! # What it cannot answer
 //!
@@ -160,7 +158,7 @@ pub(crate) fn freeze(
     prefix: usize,
     scale: f32,
 ) -> Option<Frozen> {
-    if layout.is_rtl() || !layout.inline_boxes().is_empty() {
+    if layout.is_rtl() || layout.inline_boxes().len() != 0 {
         return None;
     }
     let starts_with_space = layout.get(0).and_then(|line| {
@@ -236,7 +234,11 @@ pub(crate) fn freeze(
             let synthesis = run.synthesis();
             pieces.push(Piece {
                 font: run.font().clone(),
-                coords: run.normalized_coords().into(),
+                coords: run
+                    .normalized_coords()
+                    .iter()
+                    .map(|coord| coord.to_bits())
+                    .collect(),
                 size: run.font_size(),
                 embolden: synthesis.embolden(),
                 skew: synthesis.skew().unwrap_or(0.0),
@@ -249,7 +251,7 @@ pub(crate) fn freeze(
         }
 
         lines.push(Line {
-            trailing: metrics.trailing_whitespace,
+            trailing: metrics.hanging_advance,
             offset: metrics.offset,
             runs: span(first_run, runs.len())?,
             pieces: span(first_piece, pieces.len())?,

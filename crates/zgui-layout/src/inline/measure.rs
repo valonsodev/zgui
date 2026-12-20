@@ -89,7 +89,7 @@ impl Ask {
 /// So a line that overflows by less than a sixty-fourth of a device pixel is a line that fits. The
 /// figure is not tuned to the arithmetic: it is the layout unit a browser rounds everything to, well
 /// under anything a raster can show and orders of magnitude over the error being absorbed.
-const BREAK_TOLERANCE: f32 = 1.0 / 64.0;
+pub(super) const BREAK_TOLERANCE: f32 = 1.0 / 64.0;
 
 /// Which inline-axis question is being asked.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -262,10 +262,11 @@ pub(crate) fn compute<C: MeasureContent>(
         return probe(tree, key, summary.widths.max.0);
     }
 
-    let max_advance = match ask.constraint() {
-        Constraint::Definite(width) => Some(CssPx(width + BREAK_TOLERANCE)),
-        Constraint::MinContent => Some(summary.widths.min),
-        Constraint::MaxContent => None,
+    // The breaker gets a small tolerance. The scroll extent uses the actual box edge.
+    let (available, max_advance) = match ask.constraint() {
+        Constraint::Definite(width) => (width, Some(CssPx(width + BREAK_TOLERANCE))),
+        Constraint::MinContent => (summary.widths.min.0, Some(summary.widths.min)),
+        Constraint::MaxContent => (f32::INFINITY, None),
     };
 
     // A probe that breaks may move the shaper's laid-out form, which the glyphs are drawn from,
@@ -299,7 +300,7 @@ pub(crate) fn compute<C: MeasureContent>(
         );
         let measured = Measured {
             size: Size {
-                width: lines::width(&computed),
+                width: lines::width_in(&computed, available, broken.geometry.is_rtl),
                 height: lines::height(&computed),
             },
             first_baseline: computed.first().map(LineBox::baseline),
@@ -451,7 +452,7 @@ pub(crate) fn compute<C: MeasureContent>(
     };
     let measured = Measured {
         size: Size {
-            width: lines::width(&resolution.lines),
+            width: lines::width_in(&resolution.lines, available, resolution.is_rtl),
             height: lines::height(&resolution.lines),
         },
         first_baseline: resolution.first_baseline(),
@@ -512,7 +513,7 @@ fn mark_overflowing_lines<C: MeasureContent>(
     if !ellipsis::clips_inline_axis(&style) {
         return empty;
     }
-    let overflowing = ellipsis::any_overflows(lines, available, BREAK_TOLERANCE);
+    let overflowing = ellipsis::any_overflows(lines, available, BREAK_TOLERANCE, is_rtl);
     if overflowing.is_none() {
         return empty;
     }
@@ -534,6 +535,7 @@ fn mark_overflowing_lines<C: MeasureContent>(
         &source,
         available,
         BREAK_TOLERANCE,
+        is_rtl,
     );
     source
 }

@@ -34,8 +34,6 @@ fn assert_sorted() {
     }
 }
 
-// ZGUI-PATCH: `Script::from_bytes` in place of `from_str_unchecked`, which parlance 0.1.1
-// deprecates.
 pub const SCRIPT_SAMPLES: &[(Script, &str)] = &[
     (Script::from_bytes(*b"Adlm"), "𞤀𞤁𞤂𞤃𞤄𞤅𞤆𞤇𞤈𞤉𞤊𞤋𞤌𞤍𞤎𞤏"),
     (Script::from_bytes(*b"Aghb"), "𐔰𐔱𐔲𐔳𐔴𐔵𐔶𐔷𐔸𐔹𐔺𐔻𐔼𐔽𐔾𐔿"),
@@ -60,10 +58,7 @@ pub const SCRIPT_SAMPLES: &[(Script, &str)] = &[
         Script::from_bytes(*b"Bopo"),
         "˪˫ㄅㄆㄇㄈㄉㄊㄋㄌㄍㄎㄏㄐㄑㄒ",
     ),
-    (
-        Script::from_bytes(*b"Brah"),
-        "𑀀\u{11001}𑀂𑀃𑀄𑀅𑀆𑀇𑀈𑀉𑀊𑀋𑀌𑀍𑀎𑀏",
-    ),
+    (Script::from_bytes(*b"Brah"), "𑀀\u{11001}𑀂𑀃𑀄𑀅𑀆𑀇𑀈𑀉𑀊𑀋𑀌𑀍𑀎𑀏"),
     (Script::from_bytes(*b"Brai"), "⠀⠁⠂⠃⠄⠅⠆⠇⠈⠉⠊⠋⠌⠍⠎⠏"),
     (Script::from_bytes(*b"Bugi"), "ᨀᨁᨂᨃᨄᨅᨆᨇᨈᨉᨊᨋᨌᨍᨎᨏ"),
     (Script::from_bytes(*b"Buhd"), "ᝀᝁᝂᝃᝄᝅᝆᝇᝈᝉᝊᝋᝌᝍᝎᝏ"),
@@ -102,14 +97,8 @@ pub const SCRIPT_SAMPLES: &[(Script, &str)] = &[
         "\u{11300}\u{11301}𑌂𑌃𑌅𑌆𑌇𑌈𑌉𑌊𑌋𑌌𑌏𑌐𑌓𑌔",
     ),
     (Script::from_bytes(*b"Grek"), "ͰͱͲͳ͵ͶͷͺͻͼͽͿ΄ΆΈΉ"),
-    (
-        Script::from_bytes(*b"Gujr"),
-        "\u{a81}\u{a82}ઃઅઆઇઈઉઊઋઌઍએઐઑઓ",
-    ),
-    (
-        Script::from_bytes(*b"Guru"),
-        "\u{a01}\u{a02}ਃਅਆਇਈਉਊਏਐਓਔਕਖਗ",
-    ),
+    (Script::from_bytes(*b"Gujr"), "\u{a81}\u{a82}ઃઅઆઇઈઉઊઋઌઍએઐઑઓ"),
+    (Script::from_bytes(*b"Guru"), "\u{a01}\u{a02}ਃਅਆਇਈਉਊਏਐਓਔਕਖਗ"),
     (Script::from_bytes(*b"Hang"), "가"),
     (Script::from_bytes(*b"Hani"), "今"),
     (Script::from_bytes(*b"Hano"), "ᜠᜡᜢᜣᜤᜥᜦᜧᜨᜩᜪᜫᜬᜭᜮᜯ"),
@@ -174,10 +163,7 @@ pub const SCRIPT_SAMPLES: &[(Script, &str)] = &[
     (Script::from_bytes(*b"Mend"), "𞠀𞠁𞠂𞠃𞠄𞠅𞠆𞠇𞠈𞠉𞠊𞠋𞠌𞠍𞠎𞠏"),
     (Script::from_bytes(*b"Merc"), "𐦠𐦡𐦢𐦣𐦤𐦥𐦦𐦧𐦨𐦩𐦪𐦫𐦬𐦭𐦮𐦯"),
     (Script::from_bytes(*b"Mero"), "𐦀𐦁𐦂𐦃𐦄𐦅𐦆𐦇𐦈𐦉𐦊𐦋𐦌𐦍𐦎𐦏"),
-    (
-        Script::from_bytes(*b"Mlym"),
-        "\u{d00}\u{d01}ംഃഄഅആഇഈഉഊഋഌഎഏഐ",
-    ),
+    (Script::from_bytes(*b"Mlym"), "\u{d00}\u{d01}ംഃഄഅആഇഈഉഊഋഌഎഏഐ"),
     (Script::from_bytes(*b"Modi"), "𑘀𑘁𑘂𑘃𑘄𑘅𑘆𑘇𑘈𑘉𑘊𑘋𑘌𑘍𑘎𑘏"),
     (
         Script::from_bytes(*b"Mong"),
@@ -200,10 +186,7 @@ pub const SCRIPT_SAMPLES: &[(Script, &str)] = &[
         Script::from_bytes(*b"Nshu"),
         "𖿡𛅰𛅱𛅲𛅳𛅴𛅵𛅶𛅷𛅸𛅹𛅺𛅻𛅼𛅽𛅾",
     ),
-    (
-        Script::from_bytes(*b"Ogam"),
-        "\u{1680}ᚁᚂᚃᚄᚅᚆᚇᚈᚉᚊᚋᚌᚍᚎᚏ",
-    ),
+    (Script::from_bytes(*b"Ogam"), "\u{1680}ᚁᚂᚃᚄᚅᚆᚇᚈᚉᚊᚋᚌᚍᚎᚏ"),
     (Script::from_bytes(*b"Olck"), "᱐᱑᱒᱓᱔᱕᱖᱗᱘᱙ᱚᱛᱜᱝᱞᱟ"),
     (Script::from_bytes(*b"Orkh"), "𐰀𐰁𐰂𐰃𐰄𐰅𐰆𐰇𐰈𐰉𐰊𐰋𐰌𐰍𐰎𐰏"),
     (Script::from_bytes(*b"Orya"), "\u{b01}ଂଃଅଆଇଈଉଊଋଌଏଐଓଔକ"),
@@ -260,10 +243,7 @@ pub const SCRIPT_SAMPLES: &[(Script, &str)] = &[
         "𖿠𗀀𗀁𗀂𗀃𗀄𗀅𗀆𗀇𗀈𗀉𗀊𗀋𗀌𗀍𗀎",
     ),
     (Script::from_bytes(*b"Tavt"), "ꪀꪁꪂꪃꪄꪅꪆꪇꪈꪉꪊꪋꪌꪍꪎꪏ"),
-    (
-        Script::from_bytes(*b"Telu"),
-        "\u{c00}ఁంః\u{c04}అఆఇఈఉఊఋఌఎఏఐ",
-    ),
+    (Script::from_bytes(*b"Telu"), "\u{c00}ఁంః\u{c04}అఆఇఈఉఊఋఌఎఏఐ"),
     (Script::from_bytes(*b"Tfng"), "ⴰⴱⴲⴳⴴⴵⴶⴷⴸⴹⴺⴻⴼⴽⴾⴿ"),
     (Script::from_bytes(*b"Tglg"), "ᜀᜁᜂᜃᜄᜅᜆᜇᜈᜉᜊᜋᜌᜍᜎᜏ"),
     (Script::from_bytes(*b"Thaa"), "ހށނރބޅކއވމފދތލގޏ"),

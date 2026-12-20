@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use zgui_geom::{Css, CssPx, Device, DevicePx, Point, Rect, Size};
 use zgui_platform::SurfaceEvent;
-use zgui_view::{BuildCx, IntoView, NodeRef, View};
+use zgui_view::{BuildCx, IntoView, NodeRef, TextAffinity, TextPosition, View};
 use zgui_vocab::{
     KeyCode, KeyEvent, KeyState, Modifiers, NamedKey, PhysicalKey, PointerAction, PointerEvent,
     ScrollDelta, ScrollPhase, Timestamp, WheelEvent,
@@ -222,4 +222,33 @@ fn a_drag_past_the_edge_scrolls_at_the_pointers_speed_and_selects_what_comes_int
     script.point(PointerAction::Released, RIGHT + 20.0);
     script.harness.settle(8);
     assert_eq!(script.editor.selection(), Some(1..26));
+}
+
+#[test]
+fn hanging_space_keeps_the_caret_at_the_wrap_edge_without_scroll_range() {
+    // The fixed shaper breaks before a space unless it starts the line. Give
+    // one preserved space a wider advance than the field to exercise the edge.
+    const WRAP: &str = "root { display: block; padding: 12px 20px }
+        editor { display: block; width: 56px; height: 40px; overflow-x: auto; overflow-y: hidden;
+                 white-space: pre-wrap; word-spacing: 60px }";
+    let mut script = Script::new(WRAP, " ");
+    script.key(NamedKey::End, KeyCode::End);
+    script.harness.settle(8);
+    let scroll = script.editor.scroll_position();
+    assert_eq!(scroll.scrollport.width.0, 56.0);
+    assert_eq!(scroll.offset.x.0, 0.0);
+    assert_eq!(scroll.remaining().width.0, 0.0);
+    let caret = script.caret();
+    assert_eq!(caret.right().0, LEFT + 56.0);
+    let position = TextPosition::new(1, TextAffinity::Upstream);
+    assert_eq!(script.editor.text_caret_rect(position), Some(caret));
+}
+
+#[test]
+fn preserved_spaces_in_a_nonwrapping_field_still_scroll() {
+    let mut script = Script::new(HIDDEN, "abcdefg   ");
+    script.key(NamedKey::End, KeyCode::End);
+    script.harness.settle(8);
+    assert!(script.line_x() < TEXT);
+    assert!(shown(script.caret()));
 }

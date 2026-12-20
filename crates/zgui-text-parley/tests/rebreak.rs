@@ -389,17 +389,15 @@ fn read(engine: &ShapedLayout, has_boxes: bool) -> BrokenParagraph {
     let mut boxes: SmallVec<[InlineBoxPlacement; 2]> = SmallVec::new();
     for (index, line) in layout.lines().enumerate() {
         let metrics = line.metrics();
-        let ascent = metrics.ascent.round();
-        let descent = metrics.descent.round();
-        let above = ((metrics.line_height - (ascent + descent)) * 0.5).floor();
         let range = line.text_range();
         lines.push(LineGeometry {
             text: range.start.saturating_sub(prefix)..range.end.saturating_sub(prefix),
-            top: CssPx(metrics.baseline - ascent - above),
+            top: CssPx(metrics.block_min_coord),
             baseline: CssPx(metrics.baseline),
             height: CssPx(metrics.line_height),
             width: CssPx(metrics.advance),
             offset: CssPx(metrics.offset + metrics.inline_min_coord),
+            hanging: CssPx(metrics.hanging_advance),
         });
         if has_boxes {
             for item in line.items() {

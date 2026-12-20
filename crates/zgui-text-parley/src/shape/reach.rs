@@ -41,12 +41,8 @@ const NEWLINE: u8 = 1;
 const SPACE: u8 = 2;
 /// The first cluster of a step is a word boundary, which every line break opportunity is.
 const WORD: u8 = 4;
-/// The first cluster of a step continues a ligature.
-const CONTINUES: u8 = 8;
 /// The step is an inline box.
-const BOX: u8 = 16;
-/// The first cluster of a step starts a ligature. Used while building only.
-const LIGATURE: u8 = 32;
+const BOX: u8 = 8;
 
 /// One step of the engine's breaker: one cluster, a ligature start with the clusters the engine
 /// adds to it, or one inline box.
@@ -76,7 +72,7 @@ impl Step {
     }
 
     /// What the step adds to its line, as the engine computes it.
-    fn advance(self, boxes: &[InlineBox]) -> f32 {
+    fn advance(self, boxes: &[&InlineBox]) -> f32 {
         if !self.is(BOX) {
             return self.advance;
         }
@@ -229,7 +225,6 @@ impl Reach {
                 layout,
                 max_advance.unwrap_or(f32::MAX),
                 Terms::of(indent, options, boxes),
-                indent,
             )
         };
     }
@@ -248,21 +243,15 @@ impl Reach {
     }
 }
 
-/// A run of the engine or an inline box, in the order the breaker meets them.
-enum Item {
-    /// The run's cluster range.
-    Run(usize, usize),
-    /// The box's index.
-    Box(u16),
-}
-
 /// Builds the step table of a broken layout, or `None` for a paragraph this module does not
 /// cover.
 fn steps(layout: &parley::Layout<SlotBrush>) -> Option<Box<[Step]>> {
     if layout.is_rtl() {
         return None;
     }
-    let boxes = layout.inline_boxes();
+    let boxes = layout
+        .inline_boxes()
+        .collect::<smallvec::SmallVec<[_; 4]>>();
     // The engine places a box before the run that starts at the box's text offset, and the boxes
     // after the text at its end. It meets the boxes in their order, which must follow the text.
     if boxes.windows(2).any(|pair| pair[1].index < pair[0].index)
@@ -272,108 +261,64 @@ fn steps(layout: &parley::Layout<SlotBrush>) -> Option<Box<[Step]>> {
     {
         return None;
     }
-    let mut advances: Vec<f32> = Vec::new();
-    let mut flags: Vec<u8> = Vec::new();
-    let mut items: Vec<Item> = Vec::new();
+    let mut steps = Vec::new();
     let mut placed = 0;
     let mut text_end = 0;
-    // A run broken across lines comes back in pieces, and the pieces of one run share its metrics
-    // record.
-    let mut last: *const parley::RunMetrics = core::ptr::null();
     for line in layout.lines() {
         for run in line.runs() {
-            let range = run.cluster_range();
-            if range.is_empty() {
+            if run.is_empty() {
                 continue;
             }
-            if run.is_rtl() || range.start != advances.len() {
+            let start = run.text_range().start;
+            if run.is_rtl() || start < text_end {
                 return None;
             }
-            let text = run.text_range().start;
             text_end = run.text_range().end;
             while let Some(inline_box) = boxes.get(placed)
-                && inline_box.index <= text
+                && inline_box.index <= start
             {
-                // A box inside a run would have split it.
-                if inline_box.index != text {
+                if inline_box.index != start {
                     return None;
                 }
-                items.push(Item::Box(u16::try_from(placed).ok()?));
+                steps.push(box_step(placed)?);
                 placed += 1;
-                last = core::ptr::null();
             }
-            for cluster in run.clusters() {
-                let advance = cluster.advance();
+            // Parley consumes a ligature as one atom. Cluster indices are local
+            // to a run, so build the steps directly in logical order.
+            let mut clusters = run.clusters().peekable();
+            while let Some(cluster) = clusters.next() {
+                let mut advance = cluster.advance();
+                let mut count = 1u16;
+                while let Some(next) = clusters.next_if(|next| next.is_ligature_continuation()) {
+                    advance += next.advance();
+                    count = count.checked_add(1)?;
+                }
                 if !advance.is_finite() {
                     return None;
                 }
-                advances.push(advance);
-                flags.push(flags_of(&cluster));
+                steps.push(Step {
+                    advance,
+                    count,
+                    flags: flags_of(&cluster),
+                });
             }
-            if advances.len() != range.end {
-                return None;
-            }
-            let identity = core::ptr::from_ref(run.metrics());
-            match items.last_mut() {
-                Some(Item::Run(_, end)) if core::ptr::eq(identity, last) => *end = range.end,
-                _ => items.push(Item::Run(range.start, range.end)),
-            }
-            last = identity;
         }
     }
     for (index, inline_box) in boxes.iter().enumerate().skip(placed) {
         if inline_box.index < text_end {
             return None;
         }
-        items.push(Item::Box(u16::try_from(index).ok()?));
+        steps.push(box_step(index)?);
     }
+    Some(steps.into_boxed_slice())
+}
 
-    let mut steps = Vec::with_capacity(advances.len() + boxes.len());
-    let mut at = 0;
-    for item in items {
-        let (start, end) = match item {
-            Item::Run(start, end) => (start, end),
-            Item::Box(index) => {
-                steps.push(Step {
-                    advance: 0.0,
-                    count: index,
-                    flags: BOX,
-                });
-                continue;
-            }
-        };
-        if at != start {
-            return None;
-        }
-        while at < end {
-            let first = flags[at];
-            let mut advance = advances[at];
-            let mut index = at;
-            // The engine reads the clusters after a ligature start with the paragraph's cluster
-            // index as an index into the run, so in any run after the first it reads clusters
-            // `start` places further on. This repeats that reading.
-            if first & (NEWLINE | LIGATURE) == LIGATURE {
-                while flags
-                    .get(start + index + 1)
-                    .is_some_and(|next| next & CONTINUES != 0)
-                {
-                    advance += advances[start + index + 1];
-                    index += 1;
-                }
-            }
-            let count = u16::try_from(index - at + 1).ok()?;
-            if index >= end {
-                return None;
-            }
-            steps.push(Step {
-                advance,
-                count,
-                flags: first & !LIGATURE,
-            });
-            at = index + 1;
-        }
-    }
-    (at == advances.len() && at > 0).then(|| steps.into_boxed_slice())
+fn box_step(index: usize) -> Option<Step> {
+    Some(Step {
+        advance: 0.0,
+        count: u16::try_from(index).ok()?,
+        flags: BOX,
+    })
 }
 
 fn flags_of(cluster: &parley::Cluster<'_, SlotBrush>) -> u8 {
@@ -387,12 +332,6 @@ fn flags_of(cluster: &parley::Cluster<'_, SlotBrush>) -> u8 {
     if cluster.is_word_boundary() {
         flags |= WORD;
     }
-    if cluster.is_ligature_continuation() {
-        flags |= CONTINUES;
-    }
-    if cluster.is_ligature_start() {
-        flags |= LIGATURE;
-    }
     flags
 }
 
@@ -403,30 +342,28 @@ fn held(
     layout: &parley::Layout<SlotBrush>,
     width: f32,
     terms: Terms,
-    indent: f32,
 ) -> Option<Held> {
-    let boxes = layout.inline_boxes();
+    let boxes = layout
+        .inline_boxes()
+        .collect::<smallvec::SmallVec<[_; 4]>>();
     let mut plain = Span::ANY;
     let mut indented = Span::ANY;
     let mut at = 0;
     let mut cluster = 0;
-    let mut previous = None;
     let count = layout.len();
     for (index, line) in layout.lines().enumerate() {
-        let end = line
-            .runs()
-            .last()
-            .map_or(cluster, |run| run.cluster_range().end);
+        // Cluster indices in Parley 0.12 are local to a run.
+        let end = cluster + line.runs().map(|run| run.len()).sum::<usize>();
         let on_line = line.len() - line.runs().count();
-        // The engine's own choice of the lines that take the indent.
-        let scope = if terms.each_line {
-            index == 0 || previous == Some(BreakReason::Explicit)
-        } else {
-            index == 0
-        };
-        let line_indent = if scope != terms.hanging { indent } else { 0.0 };
+        let line_indent = line.metrics().indent;
         let limit = width - line_indent;
         let reason = line.break_reason();
+        // The amount that hangs before a forced break depends on the exact width.
+        if matches!(reason, BreakReason::Explicit | BreakReason::None)
+            && line.metrics().hanging_advance > 0.0
+        {
+            return None;
+        }
 
         let first = at;
         let mut placed = 0;
@@ -440,7 +377,7 @@ fn held(
             // A hard break ends its line before the comparison and adds nothing to it.
             if !step.is(NEWLINE) {
                 before = advance;
-                advance += step.advance(boxes);
+                advance += step.advance(&boxes);
                 span.observe(advance, limit);
             }
             cluster += step.clusters();
@@ -482,7 +419,7 @@ fn held(
                     limit,
                     regular: reason == BreakReason::Regular,
                 };
-                line.narrow(steps, boxes, &mut span)?;
+                line.narrow(steps, &boxes, &mut span)?;
             }
         }
         if !span.holds(limit) {
@@ -493,7 +430,6 @@ fn held(
         } else {
             indented = indented.meet(span);
         }
-        previous = Some(reason);
     }
     (at == steps.len()).then_some(Held {
         terms,
@@ -521,22 +457,17 @@ impl Ended {
     /// The steps before the line's end are already in `span`. The engine ended the line in one of
     /// these ways:
     ///
-    /// 1. It hung a space that overflowed.
-    /// 2. It kept a box that overflowed at the start of a line on that line.
-    /// 3. It moved a box that overflowed to the next line. The box must still overflow.
-    /// 4. It went on past the line's end until a step overflowed, and went back to the last break
-    ///    opportunity, which is where the line ends. The line then also ends there at each width
-    ///    at which some step overflows before the next opportunity. See
-    ///    [`word_after`](Ended::word_after).
+    /// 1. It kept a box that overflowed at the start of a line.
+    /// 2. It moved an overflowing box to the next line.
+    /// 3. It went back to a break opportunity when the following word overflowed.
     ///
     /// The ways cannot always be told apart, so the span holds for each one that is possible.
     /// `None` when none of them is.
-    fn narrow(&self, steps: &[Step], boxes: &[InlineBox], span: &mut Span) -> Option<()> {
+    fn narrow(&self, steps: &[Step], boxes: &[&InlineBox], span: &mut Span) -> Option<()> {
         let last = steps[self.at - 1];
         let next = steps.get(self.at).copied();
         let overflowed = self.advance > self.limit;
-        let mut possible = (self.regular && last.is(SPACE) && overflowed)
-            || (!self.regular && last.is(BOX) && self.before == 0.0 && overflowed);
+        let mut possible = !self.regular && last.is(BOX) && self.before == 0.0 && overflowed;
         let mut end = f32::INFINITY;
         if let Some(next) = next {
             if next.is(BOX) {
@@ -546,11 +477,7 @@ impl Ended {
                     end = end.min(moved);
                 }
             } else if !next.is(NEWLINE) {
-                let opportunity = if self.regular {
-                    (next.is(WORD) && !next.is(CONTINUES)) || last.is(BOX)
-                } else {
-                    !next.is(CONTINUES)
-                };
+                let opportunity = !self.regular || next.is(WORD) || last.is(BOX);
                 if opportunity && let Some(word) = self.word_after(steps) {
                     possible = true;
                     span.min = span.min.max(word.min);
@@ -565,34 +492,24 @@ impl Ended {
     /// The widths at which some step after the line's end overflows before the next break
     /// opportunity, for a line the engine went back to the end of.
     ///
-    /// - Up to the step that overflowed, the pass saw each step and took none as an opportunity.
-    ///   A space among them hangs if it overflows, so it must still fit. A box or a hard break
-    ///   among them would have ended the line elsewhere.
-    /// - After that step, the next word boundary may be an opportunity, and the next space, box
-    ///   or hard break may end the line itself. The steps stop before either.
-    ///
-    /// `None` when no step overflowed before such a stop, so the line did not end this way.
+    /// A space may hang, so its advance alone cannot prove that the breaker
+    /// had to go back. Defer to Parley if the word fits up to that point.
     fn word_after(&self, steps: &[Step]) -> Option<Span> {
         let mut x = self.advance;
-        let mut widest = f32::NEG_INFINITY;
-        let mut min = f32::NEG_INFINITY;
+        let mut span = Span::ANY;
         for (index, step) in steps.iter().enumerate().skip(self.at) {
-            if step.is(NEWLINE | BOX) {
-                break;
+            if step.is(NEWLINE | BOX | SPACE) {
+                return None;
             }
-            if index > self.at && widest > self.limit {
-                let may_break =
-                    step.is(WORD) || (!self.regular && !step.is(CONTINUES)) || step.is(SPACE);
-                if may_break {
-                    break;
-                }
+            if index > self.at && (!self.regular || step.is(WORD)) {
+                return None;
             }
             x += step.advance;
-            if step.is(SPACE) && x <= self.limit {
-                min = min.max(x);
+            span.observe(x, self.limit);
+            if x > self.limit {
+                return Some(span);
             }
-            widest = widest.max(x);
         }
-        (widest > self.limit).then_some(Span { min, end: widest })
+        None
     }
 }
