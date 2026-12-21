@@ -186,7 +186,7 @@ pub(crate) fn shape(
         runs.push(ShapedRunOwned {
             face,
             size: text_run.font_size(),
-            instance: fonts.variation_instance(&super::glyphs::coords(&text_run)),
+            instance: fonts.variation_instance(&super::glyphs::coords(text_run)),
             synthetic_bold: if synthesis.embolden() {
                 SYNTHETIC_BOLD_RATIO
             } else {

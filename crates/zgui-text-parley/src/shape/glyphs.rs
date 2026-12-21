@@ -76,7 +76,7 @@ fn described<'a>(
     run_of(
         fonts,
         text.font(),
-        &coords(&text),
+        &coords(text),
         text.font_size(),
         synthesis.embolden(),
         synthesis.skew().unwrap_or(0.0),
